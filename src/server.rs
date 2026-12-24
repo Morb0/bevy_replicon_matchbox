@@ -95,6 +95,12 @@ fn update_client_presence(mut commands: Commands, mut server: ResMut<MatchboxHos
                 };
                 trace!("client disconnected {:?}: {}", peer, client_entity);
                 commands.entity(client_entity).despawn();
+                // Losing only the signaling server reads as a disconnect here,
+                // while the peer still has its channels and has to be told
+                server
+                    .socket
+                    .channel_mut(SYSTEM_CHANNEL_ID)
+                    .send(to_packet(&SystemChannelMessage::HostRequestsDisconnect), peer);
             }
         }
     }

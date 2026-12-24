@@ -4,8 +4,11 @@ use bevy::state::app::StatesPlugin;
 use bevy_replicon::prelude::*;
 use bevy_replicon_matchbox::*;
 use serde::{Deserialize, Serialize};
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 use test_log::test;
 
 //run the tests with cargo test -- --test-threads=1
@@ -363,6 +366,65 @@ fn client_event() {
         .world()
         .resource::<Messages<FromClient<TestEvent>>>();
     assert_eq!(client_events.len(), 1);
+}
+
+#[test]
+fn client_loses_only_signaling() {
+    let port = next_test_port();
+
+    let mut server_app = App::new();
+    let mut client_app = App::new();
+    for app in [&mut server_app, &mut client_app] {
+        app.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            RepliconPlugins.build().set(ServerPlugin::new(PostUpdate)),
+            RepliconMatchboxPlugins,
+        ))
+        .finish();
+    }
+
+    let proxy_port = next_test_port();
+    let signaling_link = proxy(proxy_port, port);
+    start_signaling_server(&mut server_app, port);
+    setup_server(&mut server_app, port);
+    setup_client(&mut client_app, proxy_port);
+    wait_for_connection(&mut server_app, &mut client_app);
+
+    for stream in signaling_link.lock().unwrap().iter() {
+        stream.shutdown(Shutdown::Both).unwrap();
+    }
+
+    for _ in 0..300 {
+        pump(&mut server_app, &mut client_app, 1);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let mut clients = server_app.world_mut().query::<&ConnectedClient>();
+    assert_eq!(clients.iter(server_app.world()).len(), 0);
+    assert_eq!(
+        client_app.world().resource::<State<ClientState>>().get(),
+        &ClientState::Disconnected,
+        "a client the host dropped must not sit in a dead session"
+    );
+}
+
+/// Forwards one connection, and hands out its streams so a test can cut it
+fn proxy(from: u16, to: u16) -> Arc<Mutex<Vec<TcpStream>>> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, from)).unwrap();
+    let streams = Arc::new(Mutex::new(Vec::new()));
+    let opened = streams.clone();
+    thread::spawn(move || {
+        let (near, _) = listener.accept().unwrap();
+        let far = TcpStream::connect((Ipv4Addr::LOCALHOST, to)).unwrap();
+        *opened.lock().unwrap() = vec![near.try_clone().unwrap(), far.try_clone().unwrap()];
+        for (mut read, mut write) in [
+            (near.try_clone().unwrap(), far.try_clone().unwrap()),
+            (far, near),
+        ] {
+            thread::spawn(move || std::io::copy(&mut read, &mut write));
+        }
+    });
+    streams
 }
 
 fn setup(server_app: &mut App, client_app: &mut App, port: u16) {
