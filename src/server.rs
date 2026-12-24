@@ -1,7 +1,6 @@
 use crate::shared::*;
 use bevy::prelude::*;
 use bevy_matchbox::MatchboxSocket;
-use bevy_matchbox::matchbox_socket::Packet;
 use bevy_matchbox::prelude::{PeerId, PeerState};
 use bevy_replicon::prelude::*;
 use bevy_replicon::shared::backend::connected_client::NetworkId;
@@ -85,13 +84,10 @@ fn update_client_presence(mut commands: Commands, mut server: ResMut<MatchboxHos
                     peer, network_id, client_entity
                 );
                 server.client_entities.insert(peer, client_entity);
-                let mut buf = [0u8; 1];
-                let packet: Packet =
-                    to_packet(&SystemChannelMessage::ConnectedToHost, &mut buf).into();
                 server
                     .socket
                     .channel_mut(SYSTEM_CHANNEL_ID)
-                    .send(packet, peer);
+                    .send(to_packet(&SystemChannelMessage::ConnectedToHost), peer);
             }
             PeerState::Disconnected => {
                 let Some(client_entity) = server.client_entities.remove(&peer) else {
@@ -193,13 +189,10 @@ fn send_packets(
         let Some(client_entity) = server.client_entities.remove(&peer_id) else {
             continue;
         };
-        let mut buf = [0u8; 1];
-        let packet: Packet =
-            to_packet(&SystemChannelMessage::HostRequestsDisconnect, &mut buf).into();
         server
             .socket
             .channel_mut(SYSTEM_CHANNEL_ID)
-            .send(packet, peer_id);
+            .send(to_packet(&SystemChannelMessage::HostRequestsDisconnect), peer_id);
         trace!("disconnecting client `{}`", client_entity);
         commands.entity(client_entity).despawn();
     }

@@ -205,9 +205,7 @@ impl MatchboxClient {
             return;
         };
         trace!("sending disconnect message to host");
-        let mut buf = [0u8; 1];
-        let package = to_packet(&SystemChannelMessage::ClientDisconnects, &mut buf).into();
-        channel.send(package, host_peer);
+        channel.send(to_packet(&SystemChannelMessage::ClientDisconnects), host_peer);
         self.should_disconnect = true;
     }
 }

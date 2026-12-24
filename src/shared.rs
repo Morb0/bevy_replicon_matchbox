@@ -165,9 +165,10 @@ pub(super) fn reassemble(
     }
 }
 
-pub(super) fn to_packet<'a, T: Serialize>(msg: &T, buf: &'a mut [u8]) -> &'a [u8] {
-    use bevy_replicon::postcard::to_slice;
-    to_slice(msg, buf).expect("serialize failed")
+pub(super) fn to_packet<T: Serialize>(msg: &T) -> Packet {
+    let mut buf = [0u8; 1];
+    let packed = postcard::to_slice(msg, &mut buf).expect("serialize failed");
+    Packet::copy_from_slice(packed)
 }
 
 pub(super) fn from_packet<'a, T: Deserialize<'a>>(
@@ -183,9 +184,7 @@ fn test_packaging() {
         SystemChannelMessage::HostRequestsDisconnect,
     ];
     for msg in messages.iter() {
-        let mut buf = [0u8; 1];
-        let p = to_packet(&msg, &mut buf);
-        let deserialized: SystemChannelMessage = from_packet(p).unwrap();
+        let deserialized: SystemChannelMessage = from_packet(&to_packet(msg)).unwrap();
         assert_eq!(*msg, deserialized);
     }
 }
